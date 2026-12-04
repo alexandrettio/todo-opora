@@ -133,39 +133,48 @@ export function PlanningPanel({
               {b.entries
                 .filter((e) => match(e.item_detail))
                 .map((e) => (
-                  <div
-                    className={`task-row ${!e.active ? "archived-entry" : ""}`}
-                    key={e.id}
-                  >
-                    <button
-                      className="task-content"
-                      onClick={() => onOpen(e.item)}
+                  <div key={e.id}>
+                    <div
+                      className={`task-row ${!e.active ? "archived-entry" : ""}`}
+                      key={e.id}
                     >
-                      <span className="task-title">
-                        {e.item_detail.kind === "project" && (
-                          <FolderOpen size={16} />
-                        )}
-                        {e.item_detail.title}
-                      </span>
-                      <span className="task-meta">
-                        {e.item_detail.status === "done" && "Выполнено"}
-                        {!e.active && "Снято с плана"}
-                      </span>
-                    </button>
-                    {e.active && (
-                      <ActionMenu label={`Действия: ${e.item_detail.title}`}>
-                        <button
-                          disabled={busy}
-                          onClick={() =>
-                            void run(`plans/${e.id}/release/`).catch(() => {})
-                          }
-                        >
-                          <CalendarMinus size={16} />
-                          {period === "month"
-                            ? "Снять с месяца"
-                            : "Снять с квартала"}
-                        </button>
-                      </ActionMenu>
+                      <button
+                        className="task-content"
+                        onClick={() => onOpen(e.item)}
+                      >
+                        <span className="task-title">
+                          {e.item_detail.kind === "project" && (
+                            <FolderOpen size={16} />
+                          )}
+                          {e.item_detail.title}
+                        </span>
+                        <span className="task-meta">
+                          {e.item_detail.status === "done" && "Выполнено"}
+                          {!e.active && "Снято с плана"}
+                        </span>
+                      </button>
+                      {e.active && (
+                        <ActionMenu label={`Действия: ${e.item_detail.title}`}>
+                          <button
+                            disabled={busy}
+                            onClick={() =>
+                              void run(`plans/${e.id}/release/`).catch(() => {})
+                            }
+                          >
+                            <CalendarMinus size={16} />
+                            {period === "month"
+                              ? "Снять с месяца"
+                              : "Снять с квартала"}
+                          </button>
+                        </ActionMenu>
+                      )}
+                    </div>
+                    {e.item_detail.kind === "project" && (
+                      <ProjectOpenTasks
+                        projectId={e.item}
+                        items={items}
+                        onOpen={onOpen}
+                      />
                     )}
                   </div>
                 ))}
@@ -252,6 +261,60 @@ export function PlanningPanel({
     </>
   );
 }
+function ProjectOpenTasks({
+  projectId,
+  items,
+  onOpen,
+  ancestors = [],
+}: {
+  projectId: string;
+  items: PlanningItem[];
+  onOpen: (id: string) => void;
+  ancestors?: string[];
+}) {
+  const path = [...ancestors, projectId];
+  const hasOpenTasks = (item: PlanningItem, visited: string[]): boolean => {
+    if (visited.includes(item.id)) return false;
+    if (item.kind === "task") return item.status === "open";
+    return (
+      item.kind === "project" &&
+      items.some(
+        (child) =>
+          child.parent === item.id &&
+          hasOpenTasks(child, [...visited, item.id]),
+      )
+    );
+  };
+  const children = items.filter(
+    (item) => item.parent === projectId && hasOpenTasks(item, path),
+  );
+  if (!children.length) return null;
+  return (
+    <div className="project-children">
+      {children.map((item) => (
+        <div className="tree-node" key={item.id}>
+          <div className="task-row">
+            <button className="task-content" onClick={() => onOpen(item.id)}>
+              <span className="task-title">
+                {item.kind === "project" && <FolderOpen size={16} />}
+                {item.title}
+              </span>
+            </button>
+          </div>
+          {item.kind === "project" && (
+            <ProjectOpenTasks
+              projectId={item.id}
+              items={items}
+              onOpen={onOpen}
+              ancestors={path}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function LargePeriodToolbar({
   period,
   date,
