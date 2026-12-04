@@ -12,6 +12,14 @@ paths:
         schema:
           type: string
           format: date
+      - in: query
+        name: period
+        schema:
+          type: string
+          enum:
+          - month
+          - quarter
+          - week
       tags:
       - board
       security:
@@ -360,6 +368,14 @@ paths:
         schema:
           type: string
           format: date
+      - in: query
+        name: period
+        schema:
+          type: string
+          enum:
+          - month
+          - quarter
+          - week
       tags:
       - habit-board
       security:

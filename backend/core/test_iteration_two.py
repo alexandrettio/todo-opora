@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 from .models import (Habit, HabitVersion, HabitLog, HabitLogRevision, HabitPause,
-                     Reflection, ReflectionTemplate, Item, PlanEntry, Area)
+                     Reflection, ReflectionTemplate, Item, PlanEntry, Area, GoogleConnection, CalendarOccurrence)
 from .habits import habit_cell
 from .domain import assign, release, planning_day, week_rows
 from .periods import period_start, period_end
@@ -45,6 +45,26 @@ class IterationTwoTests(TestCase):
 
     def item(self, **kwargs):
         return Item.objects.create(owner=self.owner, title="Занятие", title_changed_at=NOW, **kwargs)
+
+    def test_period_boards_cover_whole_period_and_remain_owned(self, _):
+        habit = self.habit(effective_from="2026-10-01", start_date="2026-10-01")
+        GoogleConnection.objects.create(owner=self.owner, selected=["health"])
+        for owner in [self.owner, self.other]:
+            for day in [date(2026, 10, 5), date(2026, 11, 2), date(2026, 12, 29), date(2027, 1, 2)]:
+                start = datetime.combine(day, datetime.min.time(), tzinfo=ZoneInfo("Europe/Moscow")) + timedelta(hours=12)
+                CalendarOccurrence.objects.create(owner=owner, calendar_id="health", external_id=str(day),
+                    title=str(day), start=start, end=start + timedelta(hours=1))
+        for period, count in [("month", 1), ("quarter", 3)]:
+            result = self.client.get(f"/api/board/?date={TODAY}&period={period}")
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(len(result.data["events"]), count)
+            result = self.client.get(f"/api/habit-board/?date={TODAY}&period={period}")
+            self.assertEqual(result.status_code, 200)
+            cells = result.data["habits"][0]["cells"]
+            self.assertEqual(cells[0]["date"], str(period_start(period, TODAY)))
+            self.assertEqual(cells[-1]["date"], str(period_end(period, TODAY) - timedelta(days=1)))
+        for endpoint in ["board", "habit-board"]:
+            self.assertEqual(self.client.get(f"/api/{endpoint}/?period=year").status_code, 400)
 
     def test_counter_has_no_target_cap(self, _):
         habit = self.habit()

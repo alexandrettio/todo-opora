@@ -70,7 +70,7 @@ export function ReflectionEditor({
   }, [dirty]);
   return (
     <details
-      className="content-card v2-reflection disclosure"
+      className={`content-card v2-reflection disclosure${compact ? " reflection-compact" : ""}`}
       open={!compact || undefined}
     >
       <summary>

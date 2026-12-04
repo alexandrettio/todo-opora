@@ -1,3 +1,4 @@
+import { AreaPlanContent, type AreaPlanContext } from "./area-plan-content";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -45,7 +46,6 @@ import {
 } from "./ui";
 import {
   HabitDayRows,
-  HabitWeek,
   HabitManager,
   type HabitBoard,
 } from "./habits";
@@ -57,7 +57,6 @@ import {
 import { PlanningPanel, LargePeriodToolbar } from "./period-plans";
 import {
   groupWeeklyRows,
-  omitWeeklyProjects,
   type WeeklyNode,
 } from "./weekly-tree";
 
@@ -360,14 +359,15 @@ function Workspace({ session }: { session: any }) {
     [section, setSection] = useState("");
   const [weekProject, setWeekProject] = useState<Item | null>(null);
   const [closure, setClosure] = useState<Item | null>(null);
+  const viewPeriod = page === "month" || page === "quarter" ? page : "week";
   const query = useQuery<Board>({
-    queryKey: ["board", date],
-    queryFn: () => api("board/?date=" + date),
+    queryKey: ["board", date, viewPeriod],
+    queryFn: () => api(`board/?date=${date}&period=${viewPeriod}`),
     refetchInterval: 60000,
   });
   const habitsQuery = useQuery<HabitBoard>({
-    queryKey: ["habit-board", date],
-    queryFn: () => api("habit-board/?date=" + date),
+    queryKey: ["habit-board", date, viewPeriod],
+    queryFn: () => api(`habit-board/?date=${date}&period=${viewPeriod}`),
     refetchInterval: 60000,
   });
   const habits = habitsQuery.data?.habits || [];
@@ -529,9 +529,11 @@ function Workspace({ session }: { session: any }) {
   function EventList({
     events,
     chronological = false,
+    showDate = false,
   }: {
     events: CalEvent[];
     chronological?: boolean;
+    showDate?: boolean;
   }) {
     return (
       <div className="events">
@@ -547,11 +549,6 @@ function Workspace({ session }: { session: any }) {
               className={`event-row ${e.done ? "completed" : ""}`}
               key={e.id}
             >
-              <span className="event-time">
-                {e.all_day ? "Весь день" : timeFmt(e.start)}
-                {!e.all_day && <small>{timeFmt(e.end)}</small>}
-              </span>
-              <span className="event-line" />
               <button
                 className={`checkbox ${e.done ? "checked" : ""}`}
                 role="checkbox"
@@ -570,6 +567,10 @@ function Workspace({ session }: { session: any }) {
               >
                 <span>{e.done && <Check size={16} />}</span>
               </button>
+              <span className="event-time">
+                {showDate && `${new Date(e.start).toLocaleDateString("ru-RU", { day: "numeric", month: "short", timeZone: "Europe/Moscow" })} · `}
+                {e.all_day ? "Весь день" : `${timeFmt(e.start)}–${timeFmt(e.end)}`}
+              </span>
               <span className="task-title">{e.title}</span>
               {e.url && (
                 <a
@@ -586,6 +587,15 @@ function Workspace({ session }: { session: any }) {
       </div>
     );
   }
+  const areaPlanContext: AreaPlanContext = {
+    events: b?.events || [],
+    calendars: b?.google.calendars || [],
+    areas: b?.areas || [],
+    habits,
+    search,
+    now: Date.now(),
+    renderEvents: events => <EventList events={events} chronological showDate />,
+  };
   function Empty({ title, text }: { title: string; text: string }) {
     return (
       <div className="empty">
@@ -1173,11 +1183,20 @@ function Workspace({ session }: { session: any }) {
                 {(page === "month" || page === "quarter") && (
                   <>
                     <PlanningPanel
+                      context={areaPlanContext}
                       api={api}
                       period={page}
+                      onCreate={(areas) =>
+                        setEditor({
+                          kind: "task",
+                          areas,
+                          proposal: { period: page, date },
+                        })
+                      }
                       date={date}
                       today={b.today}
                       items={b.items}
+                      areas={b.areas}
                       area={area}
                       search={search}
                       onOpen={(id) =>
@@ -1206,9 +1225,32 @@ function Workspace({ session }: { session: any }) {
                 )}
                 {page === "day" && (
                   <div
-                    className={`day-layout ${!dayWeekPool.length && !b.events.some((e) => eventInDay(e, date)) ? "single-column" : ""}`}
+                    className={`day-layout ${!dayWeekPool.length ? "single-column" : ""}`}
                   >
                     <div className="day-main">
+                      {b.events.some((e) => eventInDay(e, date)) && (
+                        <div className="content-card">
+                          <div className="card-heading">
+                            <h2>Встречи</h2>
+                            <IconButton
+                              label="Обновить календарь"
+                              disabled={busy}
+                              onClick={() =>
+                                void mutate("google/sync/").catch(() => {})
+                              }
+                            >
+                              <RefreshCw size={20} />
+                            </IconButton>
+                          </div>
+                          <p className="context-note">
+                            Отметки сохраняются только в Опоре
+                          </p>
+                          <EventList
+                            events={b.events.filter((e) => eventInDay(e, date))}
+                            chronological
+                          />
+                        </div>
+                      )}
                       <div
                         className="content-card task-list"
                         aria-label="План дня"
@@ -1313,8 +1355,7 @@ function Workspace({ session }: { session: any }) {
                         compact
                       />
                     </div>
-                    {(dayWeekPool.length > 0 ||
-                      b.events.some((e) => eventInDay(e, date))) && (
+                    {dayWeekPool.length > 0 && (
                       <aside className="day-aside">
                         {!!dayWeekPool.length && (
                           <div className="content-card week-pool">
@@ -1365,31 +1406,6 @@ function Workspace({ session }: { session: any }) {
                             ))}
                           </div>
                         )}
-                        {b.events.some((e) => eventInDay(e, date)) && (
-                          <div className="content-card">
-                            <div className="card-heading">
-                              <h2>Встречи</h2>
-                              <IconButton
-                                label="Обновить календарь"
-                                disabled={busy}
-                                onClick={() =>
-                                  void mutate("google/sync/").catch(() => {})
-                                }
-                              >
-                                <RefreshCw size={20} />
-                              </IconButton>
-                            </div>
-                            <p className="context-note">
-                              Отметки сохраняются только в Опоре
-                            </p>
-                            <EventList
-                              events={b.events.filter((e) =>
-                                eventInDay(e, date),
-                              )}
-                              chronological
-                            />
-                          </div>
-                        )}
                       </aside>
                     )}
                   </div>
@@ -1419,8 +1435,7 @@ function Workspace({ session }: { session: any }) {
                       {weekSections
                         .filter(
                           (section) =>
-                            section.rows.length > 0 &&
-                            (!area || section.id === String(area)),
+                            !area || section.id === String(area),
                         )
                         .map((section) => {
                           const contextRows = b.items
@@ -1442,39 +1457,6 @@ function Workspace({ session }: { session: any }) {
                                   reason: "",
                                 },
                             );
-                          const days = Array.from({ length: 7 }, (_, i) =>
-                            addDays(b.week, i),
-                          );
-                          const dayTrees = new Map(
-                            days.map((day) => [
-                              day,
-                              groupWeeklyRows(
-                                section.rows.filter(
-                                  (row) => row.scheduled_day === day,
-                                ),
-                                contextRows,
-                              ),
-                            ]),
-                          );
-                          const datedProjectIds = new Set<string>();
-                          function collectProjects(
-                            nodes: WeeklyNode<WeekRow>[],
-                          ) {
-                            for (const node of nodes) {
-                              if (node.row.item.kind === "project")
-                                datedProjectIds.add(node.row.item.id);
-                              collectProjects(node.children);
-                            }
-                          }
-                          for (const nodes of dayTrees.values())
-                            collectProjects(nodes);
-                          const undatedTree = omitWeeklyProjects(
-                            groupWeeklyRows(
-                              section.rows.filter((row) => !row.scheduled_day),
-                              contextRows,
-                            ),
-                            datedProjectIds,
-                          );
                           return (
                             <section
                               className="week-area-section"
@@ -1505,44 +1487,17 @@ function Workspace({ session }: { session: any }) {
                                   <Plus size={16} />
                                 </button>
                               </div>
-                              {Array.from({ length: 7 }, (_, i) =>
-                                addDays(b.week, i),
-                              ).map((day) => {
-                                const rows = section.rows.filter(
-                                  (row) => row.scheduled_day === day,
-                                );
-                                const events = section.events.filter((event) =>
-                                  eventInDay(event, day),
-                                );
-                                return rows.length > 0 || events.length > 0 ? (
-                                  <div
-                                    className="calendar-day week-area-events"
-                                    key={day}
-                                  >
-                                    <h3>
-                                      {fmt(day, {
-                                        weekday: "short",
-                                        day: "numeric",
-                                        month: "short",
-                                      })}
-                                    </h3>
-                                    {dayTrees
-                                      .get(day)!
-                                      .map((node) => renderWeeklyNode(node))}
-                                    <EventList events={events} chronological />
-                                  </div>
-                                ) : null;
-                              })}
-                              {undatedTree.map((node) =>
-                                renderWeeklyNode(node),
-                              )}
-                              {!section.rows.length &&
-                                !section.events.length && (
-                                  <p className="week-area-empty">
-                                    В этой сфере пока нет дел и событий на
-                                    неделю
-                                  </p>
-                                )}
+                              <AreaPlanContent
+                                context={areaPlanContext}
+                                areaId={section.id === "unassigned" ? 0 : Number(section.id)}
+                                areaName={section.name}
+                                openCount={section.rows.filter(r => r.item.status !== "done").length}
+                                historyCount={section.rows.filter(r => r.item.status === "done").length}
+                                renderTasks={history => groupWeeklyRows(
+                                  section.rows.filter(r => history === (r.item.status === "done")),
+                                  contextRows.filter(r => history === (r.item.status === "done")),
+                                ).map(node => renderWeeklyNode(node))}
+                              />
                             </section>
                           );
                         })}
@@ -1616,67 +1571,19 @@ function Workspace({ session }: { session: any }) {
                       </Disclosure>
                     )}
                     <PlanningPanel
+                      context={areaPlanContext}
                       api={api}
                       period="week"
                       date={date}
                       today={b.today}
                       items={b.items}
+                      areas={b.areas}
                       area={area}
                       search={search}
                       onOpen={(id) =>
                         setDetail(b.items.find((i) => i.id === id) || null)
                       }
                     />
-                    <Disclosure
-                      title="Привычки"
-                      count={
-                        habits.filter((h) =>
-                          h.cells.some(
-                            (c) => c.expected || c.state !== "unrecorded",
-                          ),
-                        ).length
-                      }
-                    >
-                      <HabitWeek
-                        habits={habits}
-                        week={b.week}
-                        today={b.today}
-                        areas={b.areas}
-                        sections={b.day_sections}
-                        area={area}
-                        search={search}
-                        api={api}
-                      />
-                    </Disclosure>
-                    {!!b.events.length && (
-                      <Disclosure
-                        title="Календарь недели"
-                        count={b.events.length}
-                      >
-                        <p className="context-note">
-                          Отметки сохраняются только в Опоре
-                        </p>
-                        {Array.from({ length: 7 }, (_, i) =>
-                          addDays(b.week, i),
-                        ).map((day) => {
-                          const events = b.events.filter((e) =>
-                            eventInDay(e, day),
-                          );
-                          return events.length ? (
-                            <section className="calendar-day" key={day}>
-                              <h3>
-                                {fmt(day, {
-                                  weekday: "short",
-                                  day: "numeric",
-                                  month: "short",
-                                })}
-                              </h3>
-                              <EventList events={events} chronological />
-                            </section>
-                          ) : null;
-                        })}
-                      </Disclosure>
-                    )}
                     <ReflectionEditor
                       key={`week-${b.week}`}
                       api={api}
@@ -2109,6 +2016,15 @@ function Workspace({ session }: { session: any }) {
           date={picker === "day" ? date : b.week}
           board={b}
           onClose={() => setPicker(null)}
+          onQuickCreate={async (title) => {
+            await mutate("items/", {
+              title,
+              kind: "task",
+              planned_day: date,
+            });
+            setPicker(null);
+            notify("Новое дело добавлено в план дня");
+          }}
           onCreate={() => {
             const target = picker;
             setPicker(null);
@@ -2559,12 +2475,16 @@ function WeekProjectPicker({
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [search, setSearch] = useState("");
-  const [title, setTitle] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const candidates = board.items.filter(
     (i) => i.parent === project.id && i.kind === "task" && i.status === "open",
   );
+  const query = search.trim();
+  const matches = candidates.filter((i) =>
+    i.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
+  );
+  const canCreate = query.length > 0 && matches.length === 0;
   const planned = new Set(
     board.week_rows.filter((r) => r.active && r.direct).map((r) => r.item.id),
   );
@@ -2589,20 +2509,29 @@ function WeekProjectPicker({
       <p className="modal-subtitle">
         {project.title} · {fmt(board.week)} – {fmt(addDays(board.week, 6))}
       </p>
-      <label>
-        Существующие дела
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Найти дело проекта"
-        />
-      </label>
-      <div className="week-project-picker-list">
-        {candidates
-          .filter((i) =>
-            i.title.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
-          )
-          .map((i) => (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canCreate && !saving)
+            void save(async () => {
+              await onCreate(query);
+              setSearch("");
+            });
+        }}
+      >
+        <label>
+          Найти или создать дело
+          <input
+            autoFocus
+            maxLength={500}
+            value={search}
+            disabled={saving}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Название дела"
+          />
+        </label>
+        <div className="week-project-picker-list">
+          {matches.map((i) => (
             <label className="week-project-choice" key={i.id}>
               <input
                 type="checkbox"
@@ -2624,36 +2553,19 @@ function WeekProjectPicker({
               </span>
             </label>
           ))}
-        {candidates.length === 0 && (
-          <p className="muted">
-            У проекта пока нет открытых задач. Создай первое дело ниже.
-          </p>
+          {matches.length === 0 && (
+            <p className="muted">
+              {query
+                ? "Ничего не найдено. Можно создать новое дело."
+                : "У проекта пока нет открытых задач. Введи название нового дела."}
+            </p>
+          )}
+        </div>
+        {canCreate && (
+          <button className="primary" disabled={saving}>
+            Создать и добавить в неделю
+          </button>
         )}
-      </div>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (title.trim())
-            void save(async () => {
-              await onCreate(title.trim());
-              setTitle("");
-            });
-        }}
-      >
-        <label>
-          Новое дело
-          <input
-            autoFocus
-            required
-            maxLength={500}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Что сделать по проекту?"
-          />
-        </label>
-        <button className="primary" disabled={saving || !title.trim()}>
-          Создать и добавить в неделю
-        </button>
       </form>
       {error && (
         <p role="alert" className="error">
@@ -3068,7 +2980,9 @@ function ItemEditor({
                 ? "Создать и добавить в день"
                 : plannedWeek && kind !== "idea"
                   ? "Создать и добавить в неделю"
-                  : "Создать дело"}
+                  : initial.proposal && kind !== "idea"
+                    ? `Создать и добавить в ${initial.proposal.period === "month" ? "месяц" : "квартал"}`
+                    : "Создать дело"}
           </button>
         </div>
       </form>
@@ -3498,6 +3412,7 @@ function PlanPicker({
   onClose,
   onSelect,
   onCreate,
+  onQuickCreate,
 }: {
   period: "day" | "week";
   date: string;
@@ -3505,6 +3420,7 @@ function PlanPicker({
   onClose: () => void;
   onSelect: (ids: string[]) => Promise<void>;
   onCreate: () => void;
+  onQuickCreate: (title: string) => Promise<void>;
 }) {
   const [selected, setSelected] = useState<string[]>([]),
     [search, setSearch] = useState(""),
@@ -3515,13 +3431,16 @@ function PlanPicker({
       ? board.day_entries.filter((e) => e.active).map((e) => e.item)
       : board.week_rows.filter((r) => r.active).map((r) => r.item.id),
   );
-  const items = board.items.filter(
+  const query = search.trim();
+  const matches = board.items.filter(
     (i) =>
       i.status === "open" &&
       (period === "week" ? i.kind !== "idea" : i.kind === "task") &&
-      !chosen.has(i.id) &&
-      i.title.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
+      i.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
   );
+  const items = matches.filter((i) => !chosen.has(i.id));
+  const canCreate =
+    period === "day" && query.length > 0 && matches.length === 0;
   return (
     <Modal
       title={
@@ -3543,22 +3462,15 @@ function PlanPicker({
           начавшегося обязательства потребует причины.
         </p>
       )}
-      <label>
-        Поиск дел
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Название задачи или проекта"
-        />
-      </label>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          if (saving || !selected.length) return;
+          if (saving || (!canCreate && !selected.length)) return;
           setSaving(true);
           setError("");
           try {
-            await onSelect(selected);
+            if (canCreate) await onQuickCreate(query);
+            else await onSelect(selected);
           } catch (e) {
             setError((e as Error).message);
           } finally {
@@ -3566,6 +3478,19 @@ function PlanPicker({
           }
         }}
       >
+        <label>
+          {period === "day" ? "Найти или создать дело" : "Поиск дел"}
+          <input
+            autoFocus
+            maxLength={500}
+            value={search}
+            disabled={saving}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={
+              period === "day" ? "Название дела" : "Название задачи или проекта"
+            }
+          />
+        </label>
         <div className="picker-list">
           {items.map((item) => (
             <label className="picker-option" key={item.id}>
@@ -3587,7 +3512,13 @@ function PlanPicker({
           ))}
           {!items.length && (
             <p className="inline-empty">
-              {search ? "Ничего не найдено" : "Нет открытых дел для выбора"}
+              {canCreate
+                ? "Ничего не найдено. Можно создать новое дело."
+                : query && matches.length > 0
+                  ? "Найденные дела уже в плане"
+                  : query
+                    ? "Ничего не найдено"
+                    : "Нет открытых дел для выбора"}
             </p>
           )}
         </div>
@@ -3597,19 +3528,26 @@ function PlanPicker({
           </div>
         )}
         <div className="modal-actions">
+          {period === "week" && (
+            <button
+              className="secondary"
+              type="button"
+              disabled={saving}
+              onClick={onCreate}
+            >
+              <Plus size={20} />
+              Создать дело
+            </button>
+          )}
           <button
-            className="secondary"
-            type="button"
-            disabled={saving}
-            onClick={onCreate}
+            className="primary"
+            disabled={saving || (!canCreate && !selected.length)}
           >
-            <Plus size={20} />
-            Создать дело
-          </button>
-          <button className="primary" disabled={saving || !selected.length}>
             {saving
               ? "Добавляем…"
-              : `Добавить${selected.length ? ` · ${selected.length}` : ""}`}
+              : canCreate
+                ? "Создать и добавить в день"
+                : `Добавить${selected.length ? ` · ${selected.length}` : ""}`}
           </button>
         </div>
       </form>

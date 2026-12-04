@@ -250,11 +250,17 @@ export function HabitDayRows({
             key={h.id}
             className={`task-row habit-row ${cell.reached ? "habit-reached" : ""}`}
           >
-            <RefreshCw
-              className="row-kind-icon"
-              size={20}
-              aria-label="Привычка"
-            />
+            <IconButton
+              label={`Ещё одно выполнение: ${cell.title}`}
+              disabled={busy || date > today}
+              onClick={() =>
+                void run(`habits/${h.id}/log/`, { date, delta: 1 }).catch(
+                  () => {},
+                )
+              }
+            >
+              <Plus size={20} />
+            </IconButton>
             <button className="task-content" onClick={() => setEditing(h)}>
               <span className="task-title">{cell.title}</span>
               {(cell.state === "skipped" || cell.paused || !cell.expected) && (
@@ -278,17 +284,11 @@ export function HabitDayRows({
                 {counterLabels[cell.counter_period]}
               </span>
             </span>
-            <IconButton
-              label={`Ещё одно выполнение: ${cell.title}`}
-              disabled={busy || date > today}
-              onClick={() =>
-                void run(`habits/${h.id}/log/`, { date, delta: 1 }).catch(
-                  () => {},
-                )
-              }
-            >
-              <Plus size={20} />
-            </IconButton>
+            <RefreshCw
+              className="row-kind-icon"
+              size={20}
+              aria-label="Привычка"
+            />
           </div>
         );
       })}

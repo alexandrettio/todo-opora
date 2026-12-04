@@ -23,6 +23,7 @@ from .models import *
 from .serializers import *
 from .domain import *
 from . import google, contracts
+from .periods import period_start, period_end
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiTypes
 
 
@@ -260,11 +261,14 @@ def selected_date(request):
 
 
 @extend_schema(
-    parameters=[OpenApiParameter("date", OpenApiTypes.DATE)], responses=contracts.Board
+    parameters=[OpenApiParameter("date", OpenApiTypes.DATE), OpenApiParameter("period", str, enum=["week", "month", "quarter"])], responses=contracts.Board
 )
 @api_view(["GET"])
 def board(request):
     day = selected_date(request)
+    period = request.query_params.get("period", "week")
+    if period not in ["week", "month", "quarter"]:
+        raise ValidationError("Выбери неделю, месяц или квартал.")
     owner = request.user
     context = {"request": request}
     items = list(
@@ -369,8 +373,8 @@ def board(request):
                     owner=owner,
                     calendar_id__in=connection.selected if connection else [],
                     cancelled=False,
-                    start__lt=boundary(week_start(day) + timedelta(days=7)),
-                    end__gt=boundary(week_start(day)),
+                    start__lt=boundary(period_end(period, day)),
+                    end__gt=boundary(period_start(period, day)),
                 ),
                 many=True,
             ).data,

@@ -8,13 +8,13 @@ from .models import Habit, HabitPause, HabitLog, HabitLogRevision
 from .views import OwnedViewSet, selected_date
 from .habit_serializers import HabitDefinition, HabitResult, HabitBoard, PauseSerializer, LogCommand, LogSerializer
 from .habits import version_on, habit_cell
-from .periods import period_start
+from .periods import period_start, period_end
 
 
-def habit_result(habit, day):
+def habit_result(habit, day, period="week"):
     versions = list(habit.versions.all())
-    start = period_start("week", day)
-    days = sorted({day, *[start + timedelta(days=i) for i in range(7)]})
+    start = period_start(period, day)
+    days = sorted({day, *[start + timedelta(days=i) for i in range((period_end(period, day) - start).days)]})
     logs = {l.date: l for l in habit.logs.all()}
     pauses = list(habit.pauses.all())
     definition = version_on(versions, day)
@@ -111,10 +111,13 @@ class HabitViewSet(OwnedViewSet):
         return Response(after)
 
 
-@extend_schema(parameters=[OpenApiParameter("date", OpenApiTypes.DATE)], responses=HabitBoard)
+@extend_schema(parameters=[OpenApiParameter("date", OpenApiTypes.DATE), OpenApiParameter("period", str, enum=["week", "month", "quarter"])], responses=HabitBoard)
 @api_view(["GET"])
 def habit_board(request):
     day = selected_date(request)
+    period = request.query_params.get("period", "week")
+    if period not in ["week", "month", "quarter"]:
+        raise ValidationError("Выбери неделю, месяц или квартал.")
     habits = Habit.objects.filter(owner=request.user).prefetch_related("versions__areas", "pauses", "logs")
     return Response({"date": str(day), "week": str(period_start("week", day)),
-                     "habits": [habit_result(h, day) for h in habits]})
+                     "habits": [habit_result(h, day, period) for h in habits]})

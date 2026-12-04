@@ -655,13 +655,11 @@ main {
   min-height: 48px;
 }
 .event-time {
-  min-width: 48px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
   color: var(--muted);
-}
-.event-time small {
-  display: block;
-  font-size: 12px;
 }
 .event-line {
   display: none;
@@ -1230,6 +1228,9 @@ dd {
 .v2-reflection:not(.settings-card) {
   max-width: 800px;
 }
+.v2-reflection.reflection-compact {
+  max-width: none;
+}
 .v2-reflection .v2-markdown {
   font-family: ui-monospace, SFMono-Regular, monospace;
   font-size: 16px;
@@ -1737,4 +1738,13 @@ dd {
 .picker-content small {
   font-size: 13px;
   color: var(--muted);
+}
+
+.area-plan-history {
+  margin-top: var(--s2);
+}
+.area-plan-history > summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding-block: var(--s2);
 }
