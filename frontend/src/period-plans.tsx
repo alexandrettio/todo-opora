@@ -1,14 +1,8 @@
 import { AreaPlanContent, type AreaPlanContext } from "./area-plan-content";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  ChevronLeft,
-  ChevronRight,
-  FolderOpen,
-  CalendarMinus,
-  Plus,
-} from "lucide-react";
-import { ActionMenu, Disclosure } from "./ui";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Disclosure } from "./ui";
 import {
   type Api,
   labels,
@@ -59,6 +53,7 @@ export function PlanningPanel({
   onOpen,
   onCreate,
   context,
+  renderItem,
 }: {
   api: Api;
   period: "week" | "month" | "quarter";
@@ -71,6 +66,10 @@ export function PlanningPanel({
   onOpen: (id: string) => void;
   onCreate?: (areas: number[]) => void;
   context: AreaPlanContext;
+  renderItem: (
+    id: string,
+    entry?: { id: string; period: "month" | "quarter" },
+  ) => ReactNode;
 }) {
   const query = useQuery<Planning>({
     queryKey: ["planning", period, date],
@@ -202,12 +201,12 @@ export function PlanningPanel({
                         areaName={section.name}
                         openCount={
                           entries.filter(
-                            (e) => e.active && e.item_detail.status !== "done",
+                            (e) => e.active && e.item_detail.status === "open",
                           ).length
                         }
                         historyCount={
                           entries.filter(
-                            (e) => !e.active || e.item_detail.status === "done",
+                            (e) => !e.active || e.item_detail.status !== "open",
                           ).length
                         }
                         renderTasks={(history) =>
@@ -215,55 +214,24 @@ export function PlanningPanel({
                             .filter(
                               (e) =>
                                 history ===
-                                (!e.active || e.item_detail.status === "done"),
+                                (!e.active || e.item_detail.status !== "open"),
                             )
                             .map((e) => (
                               <div key={e.id}>
-                                <div
-                                  className={`task-row ${!e.active ? "archived-entry" : ""}`}
-                                  key={e.id}
-                                >
-                                  <button
-                                    className="task-content"
-                                    onClick={() => onOpen(e.item)}
-                                  >
-                                    <span className="task-title">
-                                      {e.item_detail.kind === "project" && (
-                                        <FolderOpen size={16} />
-                                      )}
-                                      {e.item_detail.title}
-                                    </span>
-                                    <span className="task-meta">
-                                      {e.item_detail.status === "done" &&
-                                        "Выполнено"}
-                                      {!e.active && "Снято с плана"}
-                                    </span>
-                                  </button>
-                                  {e.active && (
-                                    <ActionMenu
-                                      label={`Действия: ${e.item_detail.title}`}
-                                    >
-                                      <button
-                                        disabled={busy}
-                                        onClick={() =>
-                                          void run(
-                                            `plans/${e.id}/release/`,
-                                          ).catch(() => {})
-                                        }
-                                      >
-                                        <CalendarMinus size={16} />
-                                        {period === "month"
-                                          ? "Снять с месяца"
-                                          : "Снять с квартала"}
-                                      </button>
-                                    </ActionMenu>
-                                  )}
-                                </div>
+                                {!e.active && (
+                                  <span className="task-meta">
+                                    Снято с плана
+                                  </span>
+                                )}
+                                {renderItem(
+                                  e.item,
+                                  e.active ? { id: e.id, period } : undefined,
+                                )}
                                 {e.item_detail.kind === "project" && (
                                   <ProjectOpenTasks
                                     projectId={e.item}
                                     items={items}
-                                    onOpen={onOpen}
+                                    renderItem={renderItem}
                                   />
                                 )}
                               </div>
@@ -355,12 +323,12 @@ export function PlanningPanel({
 function ProjectOpenTasks({
   projectId,
   items,
-  onOpen,
+  renderItem,
   ancestors = [],
 }: {
   projectId: string;
   items: PlanningItem[];
-  onOpen: (id: string) => void;
+  renderItem: (id: string) => ReactNode;
   ancestors?: string[];
 }) {
   const path = [...ancestors, projectId];
@@ -384,19 +352,12 @@ function ProjectOpenTasks({
     <div className="project-children">
       {children.map((item) => (
         <div className="tree-node" key={item.id}>
-          <div className="task-row">
-            <button className="task-content" onClick={() => onOpen(item.id)}>
-              <span className="task-title">
-                {item.kind === "project" && <FolderOpen size={16} />}
-                {item.title}
-              </span>
-            </button>
-          </div>
+          {renderItem(item.id)}
           {item.kind === "project" && (
             <ProjectOpenTasks
               projectId={item.id}
               items={items}
-              onOpen={onOpen}
+              renderItem={renderItem}
               ancestors={path}
             />
           )}

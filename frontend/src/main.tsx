@@ -44,21 +44,14 @@ import {
   Disclosure,
   IconButton,
 } from "./ui";
-import {
-  HabitDayRows,
-  HabitManager,
-  type HabitBoard,
-} from "./habits";
+import { HabitDayRows, HabitManager, type HabitBoard } from "./habits";
 import {
   ReflectionEditor,
   ReflectionPage,
   ReflectionTemplates,
 } from "./reflections";
 import { PlanningPanel, LargePeriodToolbar } from "./period-plans";
-import {
-  groupWeeklyRows,
-  type WeeklyNode,
-} from "./weekly-tree";
+import { groupWeeklyRows, type WeeklyNode } from "./weekly-tree";
 
 export type Item = {
   id: string;
@@ -357,6 +350,11 @@ function Workspace({ session }: { session: any }) {
     [scheduleDate, setScheduleDate] = useState(date),
     [period, setPeriod] = useState("day"),
     [section, setSection] = useState("");
+  const [areaPicker, setAreaPicker] = useState<{
+    areas: number[];
+    period: "week" | "month" | "quarter";
+    date: string;
+  } | null>(null);
   const [weekProject, setWeekProject] = useState<Item | null>(null);
   const [closure, setClosure] = useState<Item | null>(null);
   const viewPeriod = page === "month" || page === "quarter" ? page : "week";
@@ -568,8 +566,11 @@ function Workspace({ session }: { session: any }) {
                 <span>{e.done && <Check size={16} />}</span>
               </button>
               <span className="event-time">
-                {showDate && `${new Date(e.start).toLocaleDateString("ru-RU", { day: "numeric", month: "short", timeZone: "Europe/Moscow" })} · `}
-                {e.all_day ? "Весь день" : `${timeFmt(e.start)}–${timeFmt(e.end)}`}
+                {showDate &&
+                  `${new Date(e.start).toLocaleDateString("ru-RU", { day: "numeric", month: "short", timeZone: "Europe/Moscow" })} · `}
+                {e.all_day
+                  ? "Весь день"
+                  : `${timeFmt(e.start)}–${timeFmt(e.end)}`}
               </span>
               <span className="task-title">{e.title}</span>
               {e.url && (
@@ -594,7 +595,9 @@ function Workspace({ session }: { session: any }) {
     habits,
     search,
     now: Date.now(),
-    renderEvents: events => <EventList events={events} chronological showDate />,
+    renderEvents: (events) => (
+      <EventList events={events} chronological showDate />
+    ),
   };
   function Empty({ title, text }: { title: string; text: string }) {
     return (
@@ -1183,15 +1186,24 @@ function Workspace({ session }: { session: any }) {
                 {(page === "month" || page === "quarter") && (
                   <>
                     <PlanningPanel
+                      renderItem={(id, periodEntry) => {
+                        const item = b.items.find(
+                          (candidate) => candidate.id === id,
+                        );
+                        return item ? (
+                          <TaskRow
+                            context={rowContext}
+                            item={item}
+                            periodEntry={periodEntry}
+                            hideAreas
+                          />
+                        ) : null;
+                      }}
                       context={areaPlanContext}
                       api={api}
                       period={page}
                       onCreate={(areas) =>
-                        setEditor({
-                          kind: "task",
-                          areas,
-                          proposal: { period: page, date },
-                        })
+                        setAreaPicker({ areas, period: page, date })
                       }
                       date={date}
                       today={b.today}
@@ -1434,8 +1446,7 @@ function Workspace({ session }: { session: any }) {
                       </div>
                       {weekSections
                         .filter(
-                          (section) =>
-                            !area || section.id === String(area),
+                          (section) => !area || section.id === String(area),
                         )
                         .map((section) => {
                           const contextRows = b.items
@@ -1474,9 +1485,9 @@ function Workspace({ session }: { session: any }) {
                                   aria-label={`Добавить дело: ${section.name}`}
                                   disabled={busy}
                                   onClick={() =>
-                                    setEditor({
-                                      kind: "task",
-                                      plannedWeek: b.week,
+                                    setAreaPicker({
+                                      period: "week",
+                                      date: b.week,
                                       areas:
                                         section.id === "unassigned"
                                           ? []
@@ -1489,14 +1500,34 @@ function Workspace({ session }: { session: any }) {
                               </div>
                               <AreaPlanContent
                                 context={areaPlanContext}
-                                areaId={section.id === "unassigned" ? 0 : Number(section.id)}
+                                areaId={
+                                  section.id === "unassigned"
+                                    ? 0
+                                    : Number(section.id)
+                                }
                                 areaName={section.name}
-                                openCount={section.rows.filter(r => r.item.status !== "done").length}
-                                historyCount={section.rows.filter(r => r.item.status === "done").length}
-                                renderTasks={history => groupWeeklyRows(
-                                  section.rows.filter(r => history === (r.item.status === "done")),
-                                  contextRows.filter(r => history === (r.item.status === "done")),
-                                ).map(node => renderWeeklyNode(node))}
+                                openCount={
+                                  section.rows.filter(
+                                    (r) => r.item.status !== "done",
+                                  ).length
+                                }
+                                historyCount={
+                                  section.rows.filter(
+                                    (r) => r.item.status === "done",
+                                  ).length
+                                }
+                                renderTasks={(history) =>
+                                  groupWeeklyRows(
+                                    section.rows.filter(
+                                      (r) =>
+                                        history === (r.item.status === "done"),
+                                    ),
+                                    contextRows.filter(
+                                      (r) =>
+                                        history === (r.item.status === "done"),
+                                    ),
+                                  ).map((node) => renderWeeklyNode(node))
+                                }
                               />
                             </section>
                           );
@@ -1571,6 +1602,19 @@ function Workspace({ session }: { session: any }) {
                       </Disclosure>
                     )}
                     <PlanningPanel
+                      renderItem={(id, periodEntry) => {
+                        const item = b.items.find(
+                          (candidate) => candidate.id === id,
+                        );
+                        return item ? (
+                          <TaskRow
+                            context={rowContext}
+                            item={item}
+                            periodEntry={periodEntry}
+                            hideAreas
+                          />
+                        ) : null;
+                      }}
                       context={areaPlanContext}
                       api={api}
                       period="week"
@@ -2009,6 +2053,40 @@ function Workspace({ session }: { session: any }) {
             </button>
           </div>
         </Modal>
+      )}
+      {areaPicker && b && (
+        <PlanPicker
+          period={areaPicker.period}
+          date={areaPicker.date}
+          board={b}
+          areas={areaPicker.areas}
+          onClose={() => setAreaPicker(null)}
+          onQuickCreate={async () => {}}
+          onCreate={() => {
+            setEditor({
+              kind: "task",
+              areas: areaPicker.areas,
+              ...(areaPicker.period === "week"
+                ? { plannedWeek: areaPicker.date }
+                : {
+                    proposal: {
+                      period: areaPicker.period,
+                      date: areaPicker.date,
+                    },
+                  }),
+            });
+            setAreaPicker(null);
+          }}
+          onSelect={async (ids) => {
+            for (const id of ids)
+              await mutate(`items/${id}/plan/`, {
+                period: areaPicker.period,
+                date: areaPicker.date,
+              });
+            setAreaPicker(null);
+            notify("Дела добавлены в план");
+          }}
+        />
       )}
       {picker && b && (
         <PlanPicker
@@ -3413,8 +3491,10 @@ function PlanPicker({
   onSelect,
   onCreate,
   onQuickCreate,
+  areas,
 }: {
-  period: "day" | "week";
+  period: "day" | "week" | "month" | "quarter";
+  areas?: number[];
   date: string;
   board: Board;
   onClose: () => void;
@@ -3426,16 +3506,34 @@ function PlanPicker({
     [search, setSearch] = useState(""),
     [saving, setSaving] = useState(false),
     [error, setError] = useState("");
+  const periodDate =
+    period === "month"
+      ? `${date.slice(0, 7)}-01`
+      : period === "quarter"
+        ? `${date.slice(0, 4)}-${String(Math.floor((Number(date.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, "0")}-01`
+        : date;
   const chosen = new Set(
     period === "day"
       ? board.day_entries.filter((e) => e.active).map((e) => e.item)
-      : board.week_rows.filter((r) => r.active).map((r) => r.item.id),
+      : period === "week"
+        ? board.week_rows.filter((r) => r.active).map((r) => r.item.id)
+        : board.items
+            .filter((item) =>
+              item.schedule.some(
+                (plan) => plan.period === period && plan.date === periodDate,
+              ),
+            )
+            .map((item) => item.id),
   );
   const query = search.trim();
   const matches = board.items.filter(
     (i) =>
       i.status === "open" &&
-      (period === "week" ? i.kind !== "idea" : i.kind === "task") &&
+      (period === "day" ? i.kind === "task" : i.kind !== "idea") &&
+      (areas === undefined ||
+        (areas.length
+          ? areas.some((id) => i.areas.includes(id))
+          : i.areas.length === 0)) &&
       i.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
   );
   const items = matches.filter((i) => !chosen.has(i.id));
@@ -3446,12 +3544,27 @@ function PlanPicker({
       title={
         period === "day"
           ? "Добавить дела в день"
-          : "Выбрать обязательства недели"
+          : period === "week"
+            ? "Выбрать обязательства недели"
+            : period === "month"
+              ? "Добавить дела в месяц"
+              : "Добавить дела в квартал"
       }
       onClose={() => {
         if (!saving) onClose();
       }}
     >
+      {areas !== undefined && (
+        <p className="info">
+          Сфера:{" "}
+          {areas.length
+            ? board.areas
+                .filter((area) => areas.includes(area.id))
+                .map((area) => area.name)
+                .join(", ")
+            : "Без сферы"}
+        </p>
+      )}
       <p className="modal-subtitle">
         {fmt(date, { day: "numeric", month: "long" })}
         {period === "week" && ` — ${fmt(addDays(date, 6))}`}
@@ -3528,7 +3641,7 @@ function PlanPicker({
           </div>
         )}
         <div className="modal-actions">
-          {period === "week" && (
+          {period !== "day" && (
             <button
               className="secondary"
               type="button"

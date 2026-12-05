@@ -52,6 +52,7 @@ export function TaskRow({
   hideParent = false,
   commitmentEntryId,
   contextOnly = false,
+  periodEntry,
 }: {
   context: TaskRowContext;
   item: Item;
@@ -62,6 +63,7 @@ export function TaskRow({
   hideParent?: boolean;
   commitmentEntryId?: string | null;
   contextOnly?: boolean;
+  periodEntry?: { id: string; period: "month" | "quarter" };
 }) {
   const {
     area,
@@ -241,6 +243,19 @@ export function TaskRow({
             <button onClick={() => askState(item, "graveyard")}>
               <Archive size={16} />
               Отпустить дело
+            </button>
+          )}
+          {periodEntry && item.status === "open" && (
+            <button
+              disabled={busy}
+              onClick={() =>
+                void mutate(`plans/${periodEntry.id}/release/`).catch(() => {})
+              }
+            >
+              <CalendarMinus size={16} />
+              {periodEntry.period === "month"
+                ? "Снять с месяца"
+                : "Снять с квартала"}
             </button>
           )}
           {commitmentEntryId && item.status === "open" && (
