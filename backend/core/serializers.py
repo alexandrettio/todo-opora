@@ -132,7 +132,7 @@ class ItemSerializer(serializers.ModelSerializer):
         capture = data.get("capture")
         if parent and (
             parent.owner_id != owner.id
-            or parent.kind != "project"
+            or (parent.kind != "project" and not (self.instance and self.instance.parent_id == parent.pk))
             or parent.status != "open"
         ):
             raise serializers.ValidationError({"parent": "Нужен твой открытый проект."})
@@ -153,14 +153,9 @@ class ItemSerializer(serializers.ModelSerializer):
         if capture and capture.owner_id != owner.id:
             raise serializers.ValidationError({"capture": "Недоступная запись."})
         if self.instance and "kind" in data and data["kind"] != self.instance.kind:
-            old, new = self.instance.kind, data["kind"]
-            if (old, new) not in [
-                ("idea", "task"),
-                ("idea", "project"),
-                ("task", "project"),
-            ]:
+            if data["kind"] == "task" and self.instance.children.exists():
                 raise serializers.ValidationError(
-                    {"kind": "Это преобразование не поддерживается."}
+                    {"kind": "Нельзя превратить дело с дочерними делами в задачу."}
                 )
         selected_plans = [field for field in ["planned_day", "planned_week", "planned_month", "planned_quarter"] if field in data]
         if len(selected_plans) > 1:

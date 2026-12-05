@@ -363,14 +363,42 @@ class ApiTests(TestCase):
             self.assertIn("parent", response.data)
             self.assertIsNone(Item.objects.get(pk=root["id"]).parent_id)
 
-    def test_invalid_conversion_rejected(self):
+    def test_all_kind_conversions_without_children(self):
+        for old in ["task", "project", "idea"]:
+            for new in ["task", "project", "idea"]:
+                if old == new:
+                    continue
+                with self.subTest(old=old, new=new):
+                    item = self.create(kind=old)
+                    response = self.client.patch(
+                        f'/api/items/{item["id"]}/', {"kind": new}, format="json"
+                    )
+                    self.assertEqual(response.status_code, 200, response.data)
+                    self.assertEqual(response.data["kind"], new)
+
+    def test_children_prevent_task_conversion_and_survive_idea_conversion(self):
         project = self.create(kind="project")
-        self.assertEqual(
-            self.client.patch(
-                f'/api/items/{project["id"]}/', {"kind": "idea"}, format="json"
-            ).status_code,
-            400,
+        child = self.create(parent=project["id"])
+        Item.objects.filter(pk=child["id"]).update(status="done")
+        for kind in ["project", "idea"]:
+            response = self.client.patch(
+                f'/api/items/{project["id"]}/', {"kind": kind}, format="json"
+            )
+            self.assertEqual(response.status_code, 200, response.data)
+            response = self.client.patch(
+                f'/api/items/{project["id"]}/', {"kind": "task"}, format="json"
+            )
+            self.assertEqual(response.status_code, 400, response.data)
+            self.assertIn("kind", response.data)
+        response = self.client.patch(
+            f'/api/items/{child["id"]}/', {"title": "Новое имя"}, format="json"
         )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(str(response.data["parent"]), project["id"])
+        response = self.client.patch(
+            f'/api/items/{project["id"]}/', {"kind": "project"}, format="json"
+        )
+        self.assertEqual(response.status_code, 200, response.data)
 
     def test_empty_and_invalid_inputs(self):
         self.assertEqual(

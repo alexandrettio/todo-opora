@@ -1,3 +1,4 @@
+import { includedPlanItems } from "./planning-selection";
 import { AreaPlanContent, type AreaPlanContext } from "./area-plan-content";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -434,7 +435,7 @@ function Workspace({ session }: { session: any }) {
               ? "Дело выполнено"
               : status === "open"
                 ? "Дело восстановлено"
-                : "Дело отпущено",
+                : "Дело похоронено",
             async () => {
               await mutate(`items/${item.id}/state/`, { status: item.status });
             },
@@ -461,7 +462,7 @@ function Workspace({ session }: { session: any }) {
         status === "done"
           ? "Завершить дело"
           : status === "graveyard"
-            ? "Отпустить дело"
+            ? "Похоронить дело"
             : item.status === "graveyard"
               ? "Восстановить проект"
               : "Открыть проект повторно",
@@ -497,7 +498,7 @@ function Workspace({ session }: { session: any }) {
     ["reflections", "Рефлексия", <Pencil size={20} />],
     ["projects", "Проекты", <FolderOpen size={20} />],
     ["ideas", "Идеи", <Lightbulb size={20} />],
-    ["graveyard", "Отпущенные дела", <Archive size={20} />],
+    ["graveyard", "Кладбище", <Archive size={20} />],
   ];
   const titles: Record<Page, string> = {
     inbox: "Входящие",
@@ -509,7 +510,7 @@ function Workspace({ session }: { session: any }) {
     reflections: "Рефлексия",
     projects: "Проекты",
     ideas: "Идеи",
-    graveyard: "Отпущенные дела",
+    graveyard: "Кладбище",
     settings: "Настройки",
   };
   function createForPage() {
@@ -1123,7 +1124,7 @@ function Workspace({ session }: { session: any }) {
                                     status: "graveyard",
                                   })
                                     .then(() =>
-                                      notify("Мысль отпущена", async () => {
+                                      notify("Мысль похоронена", async () => {
                                         await mutate(
                                           `captures/${c.id}/resolve/`,
                                           { status: "open" },
@@ -1134,7 +1135,7 @@ function Workspace({ session }: { session: any }) {
                                 }
                               >
                                 <Archive size={16} />
-                                Отпустить мысль
+                                Похоронить мысль
                               </button>
                             </ActionMenu>
                           </div>
@@ -1838,7 +1839,7 @@ function Workspace({ session }: { session: any }) {
                               .includes(search.toLocaleLowerCase())),
                       ) && (
                         <Empty
-                          title="Нет отпущенных дел"
+                          title="Кладбище пусто"
                           text="Здесь появятся дела, которые можно восстановить."
                         />
                       )}
@@ -2061,7 +2062,16 @@ function Workspace({ session }: { session: any }) {
           board={b}
           areas={areaPicker.areas}
           onClose={() => setAreaPicker(null)}
-          onQuickCreate={async () => {}}
+          onQuickCreate={async (title) => {
+            await mutate("items/", {
+              title,
+              kind: "task",
+              areas: areaPicker.areas,
+              [`planned_${areaPicker.period}`]: areaPicker.date,
+            });
+            setAreaPicker(null);
+            notify("Новое дело добавлено в план");
+          }}
           onCreate={() => {
             setEditor({
               kind: "task",
@@ -2098,10 +2108,10 @@ function Workspace({ session }: { session: any }) {
             await mutate("items/", {
               title,
               kind: "task",
-              planned_day: date,
+              [`planned_${picker}`]: picker === "day" ? date : b.week,
             });
             setPicker(null);
-            notify("Новое дело добавлено в план дня");
+            notify("Новое дело добавлено в план");
           }}
           onCreate={() => {
             const target = picker;
@@ -2328,7 +2338,7 @@ function Workspace({ session }: { session: any }) {
                     : decision.status === "done"
                       ? "Проект завершён"
                       : decision.status === "graveyard"
-                        ? "Дело отпущено"
+                        ? "Дело похоронено"
                         : "Дело восстановлено",
                 );
               } catch {}
@@ -2377,7 +2387,7 @@ function Workspace({ session }: { session: any }) {
                   : decision.status === "done"
                     ? "Завершить проект"
                     : decision.status === "graveyard"
-                      ? "Отпустить дело"
+                      ? "Похоронить дело"
                       : "Восстановить дело"}
               </button>
             </div>
@@ -2447,7 +2457,7 @@ function Workspace({ session }: { session: any }) {
                   askState(i, "graveyard");
                 }}
               >
-                Отпустить проект
+                Похоронить проект
               </button>
             </div>
           )}
@@ -2887,7 +2897,7 @@ function ItemEditor({
               )}
             </div>
           )}
-          <details className="editor-additional">
+          <details className="editor-additional" open={item ? true : undefined}>
             <summary>Свойства дела</summary>
             <div className="form-grid">
               <label>
@@ -2896,12 +2906,20 @@ function ItemEditor({
                   value={kind}
                   onChange={(e) => setKind(e.target.value as Item["kind"])}
                 >
-                  {(!item || item.kind === "idea") && (
-                    <option value="idea">Идея</option>
-                  )}
-                  {(!item || item.kind !== "project") && (
-                    <option value="task">Задача</option>
-                  )}
+                  <option value="idea">Идея</option>
+                  <option
+                    value="task"
+                    disabled={
+                      !!item &&
+                      board.items.some((child) => child.parent === item.id)
+                    }
+                  >
+                    Задача
+                    {item &&
+                    board.items.some((child) => child.parent === item.id)
+                      ? " — есть дочерние дела"
+                      : ""}
+                  </option>
                   <option value="project">Проект</option>
                 </select>
               </label>
@@ -3074,7 +3092,7 @@ const eventNames: Record<string, string> = {
   day_moved: "Перенесено",
   completed: "Выполнено",
   reopened: "Открыто повторно",
-  buried: "Отпущено",
+  buried: "Похоронено",
   restored: "Восстановлено",
   plan_released: "Снято с плана",
   commitment_released: "Снято обязательство",
@@ -3182,7 +3200,7 @@ function ProjectContents({
                       <span
                         className={`project-detail-status status-${child.status}`}
                       >
-                        {child.status === "done" ? "Выполнено" : "Отпущено"}
+                        {child.status === "done" ? "Выполнено" : "Похоронено"}
                       </span>
                     )}
                     {preciseSchedule(child.schedule)
@@ -3318,6 +3336,15 @@ function Detail({
                   : "Выполнить задачу"}
           </button>
         )}
+        {item.status === "open" && (
+          <button
+            className="secondary"
+            onClick={() => onState(item, "graveyard")}
+          >
+            <Archive size={20} />
+            Похоронить
+          </button>
+        )}
       </div>
       {item.kind === "idea" && (
         <div className="info">
@@ -3337,7 +3364,7 @@ function Detail({
             ? "Открыто"
             : item.status === "done"
               ? "Выполнено"
-              : "Отпущено"}
+              : "Похоронено"}
         </dd>
         {!!item.schedule.length && (
           <>
@@ -3512,7 +3539,7 @@ function PlanPicker({
       : period === "quarter"
         ? `${date.slice(0, 4)}-${String(Math.floor((Number(date.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, "0")}-01`
         : date;
-  const chosen = new Set(
+  const planned = new Set(
     period === "day"
       ? board.day_entries.filter((e) => e.active).map((e) => e.item)
       : period === "week"
@@ -3525,6 +3552,8 @@ function PlanPicker({
             )
             .map((item) => item.id),
   );
+  const chosen =
+    period === "day" ? planned : includedPlanItems(board.items, planned);
   const query = search.trim();
   const matches = board.items.filter(
     (i) =>
@@ -3538,7 +3567,7 @@ function PlanPicker({
   );
   const items = matches.filter((i) => !chosen.has(i.id));
   const canCreate =
-    period === "day" && query.length > 0 && matches.length === 0;
+    query.length > 0 && matches.length === 0 && selected.length === 0;
   return (
     <Modal
       title={
@@ -3592,7 +3621,7 @@ function PlanPicker({
         }}
       >
         <label>
-          {period === "day" ? "Найти или создать дело" : "Поиск дел"}
+          Найти или создать дело
           <input
             autoFocus
             maxLength={500}
@@ -3641,7 +3670,7 @@ function PlanPicker({
           </div>
         )}
         <div className="modal-actions">
-          {period !== "day" && (
+          {period !== "day" && !canCreate && (
             <button
               className="secondary"
               type="button"
@@ -3659,7 +3688,14 @@ function PlanPicker({
             {saving
               ? "Добавляем…"
               : canCreate
-                ? "Создать и добавить в день"
+                ? `Создать «${query}» и добавить ${
+                    {
+                      day: "в день",
+                      week: "в неделю",
+                      month: "в месяц",
+                      quarter: "в квартал",
+                    }[period]
+                  }`
                 : `Добавить${selected.length ? ` · ${selected.length}` : ""}`}
           </button>
         </div>

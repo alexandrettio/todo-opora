@@ -242,7 +242,7 @@ export function TaskRow({
           {item.status === "open" && (
             <button onClick={() => askState(item, "graveyard")}>
               <Archive size={16} />
-              Отпустить дело
+              Похоронить
             </button>
           )}
           {periodEntry && item.status === "open" && (
