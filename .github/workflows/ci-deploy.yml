@@ -66,9 +66,12 @@ jobs:
           mkdir bundle
           git archive HEAD | tar -x -C bundle
           mv images.tar.gz bundle/
+          echo "$(date -u +%FT%TZ) Packaging deployment bundle"
           tar -czf bundle.tar.gz -C bundle .
-          mkdir chunks
-          split -b 1M -d -a 4 bundle.tar.gz chunks/part-
+          echo "$(date -u +%FT%TZ) Bundle ready: $(du -h bundle.tar.gz | cut -f1)"
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p /home/alexandret/opora/incoming/$DEPLOY_SHA"
-          find chunks -type f -print0 | xargs -0 -P 4 -I '{}' bash -c 'scp -q -o BatchMode=yes -o StrictHostKeyChecking=yes "$1" "$DEPLOY_USER@$DEPLOY_HOST:/home/alexandret/opora/incoming/$DEPLOY_SHA/"' _ '{}'
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" "set -o pipefail; cat /home/alexandret/opora/incoming/$DEPLOY_SHA/part-* | bash /home/alexandret/opora/deploy.sh $DEPLOY_SHA && rm -r /home/alexandret/opora/incoming/$DEPLOY_SHA"
+          echo "$(date -u +%FT%TZ) Uploading deployment bundle"
+          scp -o BatchMode=yes -o StrictHostKeyChecking=yes bundle.tar.gz "$DEPLOY_USER@$DEPLOY_HOST:/home/alexandret/opora/incoming/$DEPLOY_SHA/bundle.tar.gz"
+          echo "$(date -u +%FT%TZ) Upload complete; starting server deployment"
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" "set -o pipefail; cat /home/alexandret/opora/incoming/$DEPLOY_SHA/bundle.tar.gz | bash /home/alexandret/opora/deploy.sh $DEPLOY_SHA && rm -r /home/alexandret/opora/incoming/$DEPLOY_SHA"
+          echo "$(date -u +%FT%TZ) Server deployment complete"
