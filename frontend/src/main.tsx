@@ -3539,6 +3539,14 @@ function PlanPicker({
       : period === "quarter"
         ? `${date.slice(0, 4)}-${String(Math.floor((Number(date.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, "0")}-01`
         : date;
+  const planEnd = (plan: Item["schedule"][number]) => {
+    if (plan.period === "day") return addDays(plan.date, 1);
+    if (plan.period === "week") return addDays(plan.date, 7);
+    const end = new Date(plan.date + "T12:00:00Z");
+    end.setUTCDate(1);
+    end.setUTCMonth(end.getUTCMonth() + (plan.period === "month" ? 1 : 3));
+    return end.toISOString().slice(0, 10);
+  };
   const planned = new Set(
     period === "day"
       ? board.day_entries.filter((e) => e.active).map((e) => e.item)
@@ -3669,6 +3677,11 @@ function PlanPicker({
               className={`picker-option${
                 item.kind === "task" && item.parent && projectIds.has(item.parent)
                   ? " picker-option-child"
+                  : ""
+              }${
+                item.kind === "task" &&
+                item.schedule.some((plan) => planEnd(plan) <= board.today)
+                  ? " picker-option-overdue"
                   : ""
               }${
                 item.kind === "task" &&
