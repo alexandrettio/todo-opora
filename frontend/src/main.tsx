@@ -3566,6 +3566,36 @@ function PlanPicker({
       i.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
   );
   const items = matches.filter((i) => !chosen.has(i.id));
+  const projects = items
+    .filter((item) => item.kind === "project")
+    .sort((a, b) => a.title.localeCompare(b.title, "ru"));
+  const projectIds = new Set(projects.map((project) => project.id));
+  const orderedItems = [
+    ...projects.flatMap((project) => [
+      project,
+      ...items
+        .filter((item) => item.kind === "task" && item.parent === project.id)
+        .sort(
+          (a, b) =>
+            a.created_at.localeCompare(b.created_at) ||
+            a.title.localeCompare(b.title, "ru"),
+        ),
+    ]),
+    ...items
+      .filter(
+        (item) =>
+          item.kind !== "project" &&
+          !(item.kind === "task" && item.parent && projectIds.has(item.parent)),
+      )
+      .sort((a, b) => {
+        if (a.kind === "task" && b.kind === "task")
+          return (
+            a.created_at.localeCompare(b.created_at) ||
+            a.title.localeCompare(b.title, "ru")
+          );
+        return a.title.localeCompare(b.title, "ru");
+      }),
+  ];
   const canCreate =
     query.length > 0 && matches.length === 0 && selected.length === 0;
   return (
@@ -3634,8 +3664,22 @@ function PlanPicker({
           />
         </label>
         <div className="picker-list">
-          {items.map((item) => (
-            <label className="picker-option" key={item.id}>
+          {orderedItems.map((item) => (
+            <label
+              className={`picker-option${
+                item.kind === "task" && item.parent && projectIds.has(item.parent)
+                  ? " picker-option-child"
+                  : ""
+              }${
+                item.kind === "task" &&
+                item.schedule.some(
+                  (plan) => plan.period !== period || plan.date !== periodDate,
+                )
+                  ? " picker-option-in-other-period"
+                  : ""
+              }`}
+              key={item.id}
+            >
               <input
                 type="checkbox"
                 checked={selected.includes(item.id)}
