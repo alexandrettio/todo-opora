@@ -80,6 +80,7 @@ export function PlanningPanel({
   const [pick, setPick] = useState("");
   const [quarterPicker, setQuarterPicker] = useState(false);
   const b = query.data;
+  const plannedIds = new Set(b?.entries.map((entry) => entry.item) || []);
   const match = (i: PlanningItem) =>
     (!area || i.areas.includes(area)) &&
     i.title.toLocaleLowerCase().includes(search.toLocaleLowerCase());
@@ -248,6 +249,7 @@ export function PlanningPanel({
                                   <ProjectOpenTasks
                                     projectId={e.item}
                                     items={items}
+                                    plannedIds={plannedIds}
                                     renderItem={renderItem}
                                   />
                                 )}
@@ -340,11 +342,13 @@ export function PlanningPanel({
 function ProjectOpenTasks({
   projectId,
   items,
+  plannedIds,
   renderItem,
   ancestors = [],
 }: {
   projectId: string;
   items: PlanningItem[];
+  plannedIds: ReadonlySet<string>;
   renderItem: (id: string) => ReactNode;
   ancestors?: string[];
 }) {
@@ -361,7 +365,10 @@ function ProjectOpenTasks({
     );
   };
   const children = items.filter(
-    (item) => item.parent === projectId && hasOpenTasks(item, path),
+    (item) =>
+      item.parent === projectId &&
+      !plannedIds.has(item.id) &&
+      hasOpenTasks(item, path),
   ).sort((a, b) => a.title.localeCompare(b.title, "ru"));
   if (!children.length) return null;
   return (
@@ -373,6 +380,7 @@ function ProjectOpenTasks({
             <ProjectOpenTasks
               projectId={item.id}
               items={items}
+              plannedIds={plannedIds}
               renderItem={renderItem}
               ancestors={path}
             />
