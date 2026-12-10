@@ -104,11 +104,19 @@ export function TaskRow({
       ) : item.kind === "idea" ? (
         <Lightbulb className="row-kind-icon" size={20} aria-label="Идея" />
       ) : contextOnly ? (
-        <FolderOpen
-          className="row-kind-icon"
-          size={20}
-          aria-label="Проект вне обязательств"
-        />
+        item.kind === "project" ? (
+          <FolderOpen
+            className="row-kind-icon"
+            size={20}
+            aria-label="Проект вне периода"
+          />
+        ) : (
+          <CornerDownRight
+            className="row-kind-icon"
+            size={20}
+            aria-label="Родительское дело вне периода"
+          />
+        )
       ) : (
         <button
           className={`checkbox ${checked ? "checked" : ""}`}

@@ -42,6 +42,73 @@ type Planning = {
   }[];
   previous: PlanningEntry[];
 };
+type PlanTreeNode = {
+  item: PlanningItem;
+  entry?: PlanningEntry;
+  parent: PlanTreeNode | null;
+  children: PlanTreeNode[];
+};
+
+function planTree(entries: PlanningEntry[], items: PlanningItem[]) {
+  const nodes = new Map<string, PlanTreeNode>();
+  const byId = new Map(items.map((item) => [item.id, item]));
+  for (const entry of entries) {
+    nodes.set(entry.item, {
+      item: entry.item_detail,
+      entry,
+      parent: null,
+      children: [],
+    });
+  }
+  const contextNode = (item: PlanningItem) => {
+    let node = nodes.get(item.id);
+    if (!node) {
+      node = { item, parent: null, children: [] };
+      nodes.set(item.id, node);
+    }
+    return node;
+  };
+
+  for (const entry of entries) {
+    let child = nodes.get(entry.item)!;
+    let parentId = child.item.parent;
+    const seen = new Set([child.item.id]);
+    while (parentId && !seen.has(parentId)) {
+      seen.add(parentId);
+      const parentItem = byId.get(parentId);
+      if (!parentItem) break;
+      const parent = contextNode(parentItem);
+      if (child.parent && child.parent !== parent) break;
+      child.parent = parent;
+      if (!parent.children.includes(child)) parent.children.push(child);
+      child = parent;
+      parentId = parentItem.parent;
+    }
+  }
+
+  const ordered: { node: PlanTreeNode; depth: number }[] = [];
+  const visited = new Set<string>();
+  const visit = (node: PlanTreeNode, depth: number) => {
+    if (visited.has(node.item.id)) return;
+    visited.add(node.item.id);
+    ordered.push({ node, depth });
+    for (const child of [...node.children].sort((a, b) =>
+      a.item.title.localeCompare(b.item.title, "ru"),
+    ))
+      visit(child, depth + 1);
+  };
+  const roots = [...nodes.values()].filter((node) => !node.parent);
+  for (const root of roots.sort((a, b) =>
+    a.item.title.localeCompare(b.item.title, "ru"),
+  ))
+    visit(root, 0);
+  for (const node of [...nodes.values()].sort((a, b) =>
+    a.item.title.localeCompare(b.item.title, "ru"),
+  ))
+    visit(node, 0);
+  return ordered;
+}
+
 export function PlanningPanel({
   api,
   period,
@@ -70,6 +137,7 @@ export function PlanningPanel({
   renderItem: (
     id: string,
     entry?: { id: string; period: "month" | "quarter" },
+    options?: { contextOnly?: boolean; hideParent?: boolean },
   ) => ReactNode;
 }) {
   const query = useQuery<Planning>({
@@ -179,15 +247,6 @@ export function PlanningPanel({
                         ? entry.item_detail.areas.length === 0
                         : entry.item_detail.areas.includes(section.id)),
                   );
-                  const orderedEntries = orderTree(
-                    entries,
-                    (entry) => entry.item_detail,
-                    (a, z) =>
-                      a.item_detail.title.localeCompare(
-                        z.item_detail.title,
-                        "ru",
-                      ),
-                  );
                   return (
                     <section className="week-area-section" key={section.id}>
                       <div className="card-heading week-area-heading">
@@ -224,38 +283,57 @@ export function PlanningPanel({
                             (e) => !e.active || e.item_detail.status !== "open",
                           ).length
                         }
-                        renderTasks={(history) =>
-                          orderedEntries
-                            .filter(
-                              ({ item: e }) =>
+                        renderTasks={(history) => {
+                          const tree = planTree(
+                            entries.filter(
+                              (entry) =>
                                 history ===
-                                (!e.active || e.item_detail.status !== "open"),
-                            )
-                            .map(({ item: e, depth }) => (
-                              <div
-                                key={e.id}
-                                style={{ marginLeft: depth ? depth * 20 : 0 }}
-                              >
-                                {!e.active && (
+                                (!entry.active ||
+                                  entry.item_detail.status !== "open"),
+                            ),
+                            items,
+                          );
+                          const renderNode = (
+                            node: PlanTreeNode,
+                          ): ReactNode => {
+                            const entry = node.entry;
+                            return (
+                              <div className="tree-node" key={node.item.id}>
+                                {entry && !entry.active && (
                                   <span className="task-meta">
                                     Снято с плана
                                   </span>
                                 )}
                                 {renderItem(
-                                  e.item,
-                                  e.active ? { id: e.id, period } : undefined,
+                                  node.item.id,
+                                  entry?.active
+                                    ? { id: entry.id, period }
+                                    : undefined,
+                                  {
+                                    contextOnly: !entry,
+                                    hideParent: !!node.parent,
+                                  },
                                 )}
-                                {e.item_detail.kind === "project" && (
+                                {entry?.item_detail.kind === "project" && (
                                   <ProjectOpenTasks
-                                    projectId={e.item}
+                                    projectId={entry.item}
                                     items={items}
                                     plannedIds={plannedIds}
                                     renderItem={renderItem}
                                   />
                                 )}
+                                {!!node.children.length && (
+                                  <div className="project-children">
+                                    {node.children.map(renderNode)}
+                                  </div>
+                                )}
                               </div>
-                            ))
-                        }
+                            );
+                          };
+                          return tree
+                            .filter(({ node }) => !node.parent)
+                            .map(({ node }) => renderNode(node));
+                        }}
                       />
                     </section>
                   );

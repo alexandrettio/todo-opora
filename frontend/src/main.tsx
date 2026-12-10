@@ -1188,7 +1188,7 @@ function Workspace({ session }: { session: any }) {
                 {(page === "month" || page === "quarter") && (
                   <>
                     <PlanningPanel
-                      renderItem={(id, periodEntry) => {
+                      renderItem={(id, periodEntry, options) => {
                         const item = b.items.find(
                           (candidate) => candidate.id === id,
                         );
@@ -1197,6 +1197,8 @@ function Workspace({ session }: { session: any }) {
                             context={rowContext}
                             item={item}
                             periodEntry={periodEntry}
+                            contextOnly={options?.contextOnly}
+                            hideParent={options?.hideParent}
                             hideAreas
                           />
                         ) : null;
