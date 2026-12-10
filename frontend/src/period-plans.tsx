@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Disclosure } from "./ui";
+import { orderTree } from "./tree-order";
 import {
   type Api,
   labels,
@@ -91,6 +92,9 @@ export function PlanningPanel({
       match(i) &&
       !b?.entries.some((e) => e.item === i.id && e.active),
   );
+  const orderedAvailable = orderTree(available, (item) => item, (a, b) =>
+    a.title.localeCompare(b.title, "ru"),
+  );
   return (
     <>
       <ErrorNotice
@@ -148,10 +152,11 @@ export function PlanningPanel({
                     required
                   >
                     <option value="">Выбери задачу или проект</option>
-                    {available.map((i) => (
-                      <option key={i.id} value={i.id}>
-                        {i.kind === "project" ? "Проект · " : ""}
-                        {i.title}
+                    {orderedAvailable.map(({ item, depth }) => (
+                      <option key={item.id} value={item.id}>
+                        {"　".repeat(depth)}
+                        {item.kind === "project" ? "Проект · " : ""}
+                        {item.title}
                       </option>
                     ))}
                   </select>
@@ -172,6 +177,15 @@ export function PlanningPanel({
                       (section.id === 0
                         ? entry.item_detail.areas.length === 0
                         : entry.item_detail.areas.includes(section.id)),
+                  );
+                  const orderedEntries = orderTree(
+                    entries,
+                    (entry) => entry.item_detail,
+                    (a, z) =>
+                      a.item_detail.title.localeCompare(
+                        z.item_detail.title,
+                        "ru",
+                      ),
                   );
                   return (
                     <section className="week-area-section" key={section.id}>
@@ -210,14 +224,17 @@ export function PlanningPanel({
                           ).length
                         }
                         renderTasks={(history) =>
-                          entries
+                          orderedEntries
                             .filter(
-                              (e) =>
+                              ({ item: e }) =>
                                 history ===
                                 (!e.active || e.item_detail.status !== "open"),
                             )
-                            .map((e) => (
-                              <div key={e.id}>
+                            .map(({ item: e, depth }) => (
+                              <div
+                                key={e.id}
+                                style={{ marginLeft: depth ? depth * 20 : 0 }}
+                              >
                                 {!e.active && (
                                   <span className="task-meta">
                                     Снято с плана
@@ -334,9 +351,8 @@ function ProjectOpenTasks({
   const path = [...ancestors, projectId];
   const hasOpenTasks = (item: PlanningItem, visited: string[]): boolean => {
     if (visited.includes(item.id)) return false;
-    if (item.kind === "task") return item.status === "open";
     return (
-      item.kind === "project" &&
+      item.status === "open" ||
       items.some(
         (child) =>
           child.parent === item.id &&
@@ -346,14 +362,14 @@ function ProjectOpenTasks({
   };
   const children = items.filter(
     (item) => item.parent === projectId && hasOpenTasks(item, path),
-  );
+  ).sort((a, b) => a.title.localeCompare(b.title, "ru"));
   if (!children.length) return null;
   return (
     <div className="project-children">
       {children.map((item) => (
         <div className="tree-node" key={item.id}>
           {renderItem(item.id)}
-          {item.kind === "project" && (
+          {items.some((child) => child.parent === item.id) && (
             <ProjectOpenTasks
               projectId={item.id}
               items={items}
@@ -382,6 +398,11 @@ function QuarterPlanPicker({
   const [error, setError] = useState("");
   const visible = suggestions.filter((s) =>
     s.item.title.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
+  );
+  const orderedVisible = orderTree(
+    visible,
+    (suggestion) => suggestion.item,
+    (a, b) => a.item.title.localeCompare(b.item.title, "ru"),
   );
   const ids = selected.filter((id) =>
     suggestions.some((s) => s.item.id === id),
@@ -425,8 +446,14 @@ function QuarterPlanPicker({
           />
         </label>
         <div className="picker-list">
-          {visible.map((s) => (
-            <label className="picker-option" key={s.item.id}>
+          {orderedVisible.map(({ item: s, depth }) => (
+            <label
+              className={`picker-option${depth ? " picker-option-child" : ""}`}
+              style={{
+                paddingLeft: depth ? `${28 + (depth - 1) * 20}px` : undefined,
+              }}
+              key={s.item.id}
+            >
               <input
                 type="checkbox"
                 disabled={saving}

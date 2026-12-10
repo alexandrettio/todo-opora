@@ -53,6 +53,7 @@ import {
 } from "./reflections";
 import { PlanningPanel, LargePeriodToolbar } from "./period-plans";
 import { groupWeeklyRows, type WeeklyNode } from "./weekly-tree";
+import { orderTree } from "./tree-order";
 
 export type Item = {
   id: string;
@@ -1652,6 +1653,7 @@ function Workspace({ session }: { session: any }) {
                       function tree(
                         parent: string | null,
                         depth: number,
+                        ancestors = new Set<string>(),
                       ): React.ReactNode {
                         return b!.items
                           .filter(
@@ -1676,13 +1678,16 @@ function Workspace({ session }: { session: any }) {
                                 hideAreas
                                 hideParent
                               />
-                              {i.kind === "project" && (
-                                <>
+                              {b!.items.some((child) => child.parent === i.id) &&
+                                !ancestors.has(i.id) && (
                                   <div className="project-children">
-                                    {tree(i.id, depth + 1)}
+                                    {tree(
+                                      i.id,
+                                      depth + 1,
+                                      new Set([...ancestors, i.id]),
+                                    )}
                                   </div>
-                                </>
-                              )}
+                                )}
                             </div>
                           ));
                       }
@@ -3574,36 +3579,19 @@ function PlanPicker({
       i.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
   );
   const items = matches.filter((i) => !chosen.has(i.id));
-  const projects = items
-    .filter((item) => item.kind === "project")
-    .sort((a, b) => a.title.localeCompare(b.title, "ru"));
-  const projectIds = new Set(projects.map((project) => project.id));
-  const orderedItems = [
-    ...projects.flatMap((project) => [
-      project,
-      ...items
-        .filter((item) => item.kind === "task" && item.parent === project.id)
-        .sort(
-          (a, b) =>
-            a.created_at.localeCompare(b.created_at) ||
-            a.title.localeCompare(b.title, "ru"),
-        ),
-    ]),
-    ...items
-      .filter(
-        (item) =>
-          item.kind !== "project" &&
-          !(item.kind === "task" && item.parent && projectIds.has(item.parent)),
-      )
-      .sort((a, b) => {
-        if (a.kind === "task" && b.kind === "task")
-          return (
-            a.created_at.localeCompare(b.created_at) ||
-            a.title.localeCompare(b.title, "ru")
-          );
-        return a.title.localeCompare(b.title, "ru");
-      }),
-  ];
+  const comparePickerItems = (a: Item, b: Item) => {
+    if (a.kind === "task" && b.kind === "task")
+      return (
+        a.created_at.localeCompare(b.created_at) ||
+        a.title.localeCompare(b.title, "ru")
+      );
+    return a.title.localeCompare(b.title, "ru");
+  };
+  const orderedItems = orderTree(
+    items,
+    (item) => item,
+    comparePickerItems,
+  );
   const canCreate =
     query.length > 0 && matches.length === 0 && selected.length === 0;
   return (
@@ -3672,13 +3660,9 @@ function PlanPicker({
           />
         </label>
         <div className="picker-list">
-          {orderedItems.map((item) => (
+          {orderedItems.map(({ item, depth }) => (
             <label
-              className={`picker-option${
-                item.kind === "task" && item.parent && projectIds.has(item.parent)
-                  ? " picker-option-child"
-                  : ""
-              }${
+              className={`picker-option${depth ? " picker-option-child" : ""}${
                 item.kind === "task" &&
                 item.schedule.some((plan) => planEnd(plan) <= board.today)
                   ? " picker-option-overdue"
@@ -3691,6 +3675,9 @@ function PlanPicker({
                   ? " picker-option-in-other-period"
                   : ""
               }`}
+              style={{
+                paddingLeft: depth ? `${28 + (depth - 1) * 20}px` : undefined,
+              }}
               key={item.id}
             >
               <input
