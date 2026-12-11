@@ -3670,7 +3670,6 @@ function PlanPicker({
                   ? " picker-option-overdue"
                   : ""
               }${
-                item.kind === "task" &&
                 item.schedule.some(
                   (plan) => plan.period !== period || plan.date !== periodDate,
                 )
